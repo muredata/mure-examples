@@ -1,0 +1,19 @@
+# Terraform: state, plans and real values stay local
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+*_override.tf
+
+# Oracle JDBC driver, downloaded by terraform apply
+.artifacts/
+
+__pycache__/
+.env
+.DS_Store

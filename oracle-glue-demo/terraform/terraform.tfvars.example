@@ -1,0 +1,10 @@
+# Optional: every variable has a default. Copy to terraform.tfvars and edit.
+
+region = "eu-west-1"
+
+# Names: <type>-<prefix>-<postfix>[-<role>], for example glue-euw1-ogd-dev-ingest-to-bronze.
+prefix  = "euw1-ogd"
+postfix = "dev"
+
+# Run the loads on a schedule instead of starting them with demo.sh.
+enable_schedules = false

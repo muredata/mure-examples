@@ -1,0 +1,108 @@
+#!/bin/bash
+# Installs Oracle Database 23ai Free and loads the sample data. Runs once, as root, on first boot.
+# Log: /var/log/oracle-bootstrap.log. Result: /opt/demo/status (installing, ready or failed).
+# Password version: ${password_version}
+set -euo pipefail
+exec >>/var/log/oracle-bootstrap.log 2>&1
+
+mkdir -p /opt/demo/sql
+echo installing >/opt/demo/status
+trap 'echo failed >/opt/demo/status' ERR
+
+# --- System --------------------------------------------------------------------------
+
+dnf install -y jq unzip
+
+# AlmaLinux images may not include the Systems Manager agent, the only way into this machine.
+if ! systemctl is-active --quiet amazon-ssm-agent; then
+  rpm -q amazon-ssm-agent || dnf install -y https://s3.${region}.amazonaws.com/amazon-ssm-${region}/latest/linux_amd64/amazon-ssm-agent.rpm
+  systemctl enable --now amazon-ssm-agent
+fi
+
+curl -sSfL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
+unzip -q /tmp/awscli.zip -d /tmp
+/tmp/aws/install
+
+dd if=/dev/zero of=/swapfile bs=1M count=4096
+chmod 600 /swapfile
+mkswap /swapfile
+swapon /swapfile
+echo "/swapfile swap swap defaults 0 0" >>/etc/fstab
+
+# --- Demo files ----------------------------------------------------------------------
+
+cat >/opt/demo/sql/01_schema.sql <<'DEMO_SQL'
+${schema_sql}
+DEMO_SQL
+cat >/opt/demo/sql/02_data.sql <<'DEMO_SQL'
+${data_sql}
+DEMO_SQL
+cat >/opt/demo/sql/03_changes.sql <<'DEMO_SQL'
+${changes_sql}
+DEMO_SQL
+
+# read_secret <secret> <key>
+cat >/opt/demo/read_secret.sh <<'DEMO_SCRIPT'
+#!/bin/bash
+set -euo pipefail
+/usr/local/bin/aws secretsmanager get-secret-value --region ${region} --secret-id "$1" \
+  --query SecretString --output text | jq -er ".$2"
+DEMO_SCRIPT
+
+# run_sql <file>: runs a SQL file as DEMO, and undoes everything if one statement fails.
+cat >/opt/demo/run_sql.sh <<'DEMO_SCRIPT'
+#!/bin/bash
+set -euo pipefail
+export ORACLE_HOME=/opt/oracle/product/23ai/dbhomeFree
+password=$(/opt/demo/read_secret.sh ${admin_secret} demo_password)
+"$ORACLE_HOME/bin/sqlplus" -s -L /nolog <<SQL
+WHENEVER OSERROR EXIT FAILURE ROLLBACK
+WHENEVER SQLERROR EXIT FAILURE ROLLBACK
+CONNECT demo/"$password"@localhost:${port}/${service}
+SET ECHO OFF FEEDBACK ON DEFINE OFF
+@$1
+EXIT
+SQL
+DEMO_SCRIPT
+chmod 700 /opt/demo/*.sh
+
+# --- Oracle --------------------------------------------------------------------------
+
+export ORACLE_HOME=/opt/oracle/product/23ai/dbhomeFree
+admin_password=$(/opt/demo/read_secret.sh ${admin_secret} admin_password)
+demo_password=$(/opt/demo/read_secret.sh ${admin_secret} demo_password)
+reader_password=$(/opt/demo/read_secret.sh ${reader_secret} password)
+
+# The preinstall package is only in Oracle's own repository, so it is installed by URL.
+dnf install -y https://yum.oracle.com/repo/OracleLinux/OL8/appstream/x86_64/getPackage/oracle-database-preinstall-23ai-1.0-4.el8.x86_64.rpm
+dnf install -y https://download.oracle.com/otn-pub/otn_software/db-free/oracle-database-free-23ai-1.0-1.el8.x86_64.rpm
+
+# The installer asks for the password on stdin and also reads it from DB_PASSWORD.
+export DB_PASSWORD="$admin_password"
+printf '%s\n%s\n' "$admin_password" "$admin_password" | /etc/init.d/oracle-free-23ai configure
+unset DB_PASSWORD
+
+# Start Oracle, with its pluggable database open, whenever the machine boots.
+systemctl daemon-reload
+systemctl enable oracle-free-23ai
+su - oracle -c "ORACLE_HOME=$ORACLE_HOME ORACLE_SID=FREE $ORACLE_HOME/bin/sqlplus -s / as sysdba" <<'SQL'
+ALTER PLUGGABLE DATABASE ALL OPEN;
+ALTER PLUGGABLE DATABASE ALL SAVE STATE;
+EXIT
+SQL
+
+# DEMO owns the data. GLUE_READER can sign in, and 01_schema.sql lets it read the views.
+"$ORACLE_HOME/bin/sqlplus" -s -L /nolog <<SQL
+WHENEVER SQLERROR EXIT FAILURE
+CONNECT system/"$admin_password"@localhost:${port}/${service}
+CREATE USER demo IDENTIFIED BY "$demo_password" QUOTA UNLIMITED ON users;
+GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW, CREATE TRIGGER TO demo;
+CREATE USER glue_reader IDENTIFIED BY "$reader_password";
+GRANT CREATE SESSION TO glue_reader;
+EXIT
+SQL
+
+/opt/demo/run_sql.sh /opt/demo/sql/01_schema.sql
+/opt/demo/run_sql.sh /opt/demo/sql/02_data.sql
+
+echo ready >/opt/demo/status

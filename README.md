@@ -4,6 +4,7 @@ Demos:
 
 - [fabric-demos ↗ ](https://github.com/muredata/fabric-demos): One-click Microsoft Fabric demos, powered by the Fabric CLI
 - [duckdb-aws-demo](./duckdb-aws-demo): DuckDB on Amazon S3 Tables (TPC-DS) on AWS
+- [oracle-glue-demo](./oracle-glue-demo): Oracle to a bronze, silver and gold Iceberg lakehouse with AWS Glue
 
 Experiments:
 
