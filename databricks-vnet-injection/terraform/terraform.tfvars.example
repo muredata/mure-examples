@@ -1,0 +1,28 @@
+# Copy to terraform.tfvars and edit.
+
+# az account show --query id -o tsv
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Names: <type>-<prefix>-<postfix>[-<role>], for example rg-weu-adl-dev-hub.
+prefix   = "weu-adl"
+postfix  = "dev"
+location = "westeurope"
+
+# Must not overlap each other, on-premises networks or VPN client pools.
+hub_address_space   = "10.10.0.0/22"
+spoke_address_space = "10.30.0.0/20"
+
+# Your public IP: curl -s https://checkip.amazonaws.com
+allowed_ips = ["203.0.113.10/32"]
+
+# Keep true for the first apply: Terraform configures the workspace over the internet until the
+# VPN exists. Set to false once the VPN works, to make the workspace private only.
+public_access_enabled = true
+
+# Optional: private access from serverless compute. Needs the Databricks account admin role.
+# databricks_account_id = "00000000-0000-0000-0000-000000000000"
+
+# Optional, billed while they exist: VPN gateway (~153 USD/month) and DNS resolver (~180 USD/month).
+enable_vpn_gateway  = false
+enable_dns_resolver = false
+# vpn_client_address_space = "172.16.200.0/24"

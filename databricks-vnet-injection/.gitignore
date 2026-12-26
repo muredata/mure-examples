@@ -1,0 +1,26 @@
+# Terraform: local state and plans hold secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Real values: subscription, account and IP addresses. Only the example is committed.
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Local overrides
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# VPN client profiles hold a server secret
+azurevpnconfig*.xml
+azurevpn-*.xml
+vpnclientconfiguration*.zip
+
+.env
+.DS_Store
